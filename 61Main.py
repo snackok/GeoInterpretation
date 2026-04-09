@@ -15,6 +15,135 @@ except ImportError:
     osr = None
 
 
+class GeoUtils:
+    """地理解译工具类，封装共用功能"""
+    
+    @staticmethod
+    def calculate_ri(profile_length, proj_length):
+        """
+        计算RI值 (剖面长度-投影长度)/投影长度
+        
+        Args:
+            profile_length: 剖面长度
+            proj_length: 投影长度
+            
+        Returns:
+            RI值，如果投影长度为0则返回0
+        """
+        if proj_length > 0:
+            return (profile_length - proj_length) / proj_length
+        return 0
+    
+    @staticmethod
+    def calculate_rl(profile_length, planar_length):
+        """
+        计算线粗糙度Rl = 剖面长/投影长 - 1
+        
+        Args:
+            profile_length: 剖面长度
+            planar_length: 投影长度
+            
+        Returns:
+            Rl值，如果投影长度为0则返回0
+        """
+        if planar_length > 0:
+            return profile_length / planar_length - 1
+        return 0
+    
+    @staticmethod
+    def rose_to_cartesian_angle(rose_angle):
+        """
+        将玫瑰花图角度转换为笛卡尔坐标系角度
+        玫瑰花图：正北为0度，顺时针递增
+        笛卡尔坐标系：正东为0度，逆时针递增
+        
+        Args:
+            rose_angle: 玫瑰花图角度（0-360）
+            
+        Returns:
+            笛卡尔坐标系角度
+        """
+        cartesian_angle = 90 - rose_angle
+        if cartesian_angle < 0:
+            cartesian_angle += 360
+        return cartesian_angle
+    
+    @staticmethod
+    def cartesian_to_rose_angle(cartesian_angle):
+        """
+        将笛卡尔坐标系角度转换为玫瑰花图角度
+        玫瑰花图：正北为0度，顺时针递增
+        笛卡尔坐标系：正东为0度，逆时针递增
+        
+        Args:
+            cartesian_angle: 笛卡尔坐标系角度（0-360）
+            
+        Returns:
+            玫瑰花图角度
+        """
+        rose_angle = 90 - cartesian_angle
+        if rose_angle < 0:
+            rose_angle += 360
+        return rose_angle
+    
+    @staticmethod
+    def normalize_angle(angle):
+        """
+        规范化角度到0-360范围
+        
+        Args:
+            angle: 角度值
+            
+        Returns:
+            规范化后的角度（0-360）
+        """
+        angle = angle % 360
+        if angle < 0:
+            angle += 360
+        return angle
+    
+    @staticmethod
+    def angle_difference(angle1, angle2):
+        """
+        计算两个角度之间的最小差值
+        
+        Args:
+            angle1: 第一个角度
+            angle2: 第二个角度
+            
+        Returns:
+            角度差值（0-180）
+        """
+        diff = abs(angle1 - angle2)
+        if diff > 180:
+            diff = 360 - diff
+        return diff
+    
+    @staticmethod
+    def calculate_tick_interval(max_value):
+        """
+        根据最大值确定合适的刻度间隔
+        
+        Args:
+            max_value: 最大值
+            
+        Returns:
+            (tick_interval, max_tick) 刻度间隔和最大刻度值
+        """
+        if max_value <= 0.1:
+            return 0.02, 0.1
+        elif max_value <= 0.2:
+            return 0.05, 0.2
+        elif max_value <= 0.5:
+            return 0.1, 0.5
+        elif max_value <= 1.0:
+            return 0.2, 1.0
+        else:
+            tick_interval = 0.5
+            max_tick = math.ceil(max_value / 0.5) * 0.5
+            return tick_interval, max_tick
+
+
 class GeoInterpretationApp:
     def __init__(self, root):
         self.root = root
@@ -874,7 +1003,7 @@ class GeoInterpretationApp:
                     self.lines_data[line_index]['profile_length'] = profile_length
                     # 计算线粗糙度Rl = 剖面长/投影长 - 1
                     planar_length = self.lines_data[line_index]['length']
-                    ratio = (profile_length / planar_length - 1) if planar_length > 0 else 0
+                    ratio = GeoUtils.calculate_rl(profile_length, planar_length)
                     # 获取线段方向
                     direction = self.lines_data[line_index]['direction']
                     # 更新表格中的数据
@@ -1258,11 +1387,8 @@ class GeoInterpretationApp:
             self.profile_info_profile_length.config(text=f"剖面长度: {profile_length:.2f} m")
             
             # 计算RI (剖面长度-投影长度)/投影长度
-            if proj_length > 0:
-                ri = (profile_length - proj_length) / proj_length
-                self.profile_info_ratio.config(text=f"RI: {ri:.4f}")
-            else:
-                self.profile_info_ratio.config(text="RI: N/A")
+            ri = GeoUtils.calculate_ri(profile_length, proj_length)
+            self.profile_info_ratio.config(text=f"RI: {ri:.4f}")
         else:
             self.profile_info_profile_length.config(text="剖面长度: N/A")
             self.profile_info_ratio.config(text="RI: N/A")
@@ -1823,10 +1949,7 @@ class GeoInterpretationApp:
             # 计算线粗糙度Rl = 剖面长/投影长 - 1
             planar_length = line_info['length']
             profile_length = line_info['profile_length']
-            if planar_length > 0:
-                rl = profile_length / planar_length - 1
-            else:
-                rl = 0
+            rl = GeoUtils.calculate_rl(profile_length, planar_length)
             rl_values.append(rl)
         
         # 找到最大RL值，用于归一化和刻度分级
@@ -1835,22 +1958,7 @@ class GeoInterpretationApp:
             max_rl = 1  # 避免除以0
         
         # 根据最大Rl值确定刻度分级
-        # 计算合适的刻度间隔
-        if max_rl <= 0.1:
-            tick_interval = 0.02
-            max_tick = 0.1
-        elif max_rl <= 0.2:
-            tick_interval = 0.05
-            max_tick = 0.2
-        elif max_rl <= 0.5:
-            tick_interval = 0.1
-            max_tick = 0.5
-        elif max_rl <= 1.0:
-            tick_interval = 0.2
-            max_tick = 1.0
-        else:
-            tick_interval = 0.5
-            max_tick = math.ceil(max_rl / 0.5) * 0.5
+        tick_interval, max_tick = GeoUtils.calculate_tick_interval(max_rl)
         
         # 绘制坐标轴（只显示右边的部分）
         # X轴（从中心点到右侧）
@@ -1890,10 +1998,8 @@ class GeoInterpretationApp:
         angle_labels = [0, 30, 60, 90, 120, 150, 180]
         for angle in angle_labels:
             # 转换角度：正北为0度，顺时针递增
-            # 将角度转换为笛卡尔坐标系中的角度（正北为90度，逆时针递增）
-            cartesian_angle = 90 - angle
-            if cartesian_angle < 0:
-                cartesian_angle += 360
+            # 将角度转换为笛卡尔坐标系中的角度
+            cartesian_angle = GeoUtils.rose_to_cartesian_angle(angle)
             
             # 计算刻度线的端点
             angle_rad = math.radians(cartesian_angle)
@@ -1927,12 +2033,7 @@ class GeoInterpretationApp:
             line_length = radius * (rl / max_tick) if max_tick > 0 else 0
             
             # 转换角度：正北为0度，顺时针递增
-            cartesian_angle = 90 - direction
-            if cartesian_angle < 0:
-                cartesian_angle += 360
-            
-            # 转换为弧度
-            angle_rad = math.radians(cartesian_angle)
+            angle_rad = math.radians(GeoUtils.rose_to_cartesian_angle(direction))
             
             # 计算线段的终点
             x = center_x + line_length * math.cos(angle_rad)
@@ -1976,9 +2077,7 @@ class GeoInterpretationApp:
         angle_deg = math.degrees(angle_rad)
         
         # 转换为玫瑰花图的角度系统（正北为0度，顺时针递增）
-        rose_angle = 90 - angle_deg
-        if rose_angle < 0:
-            rose_angle += 360
+        rose_angle = GeoUtils.cartesian_to_rose_angle(angle_deg)
         
         # 找到最接近的线段
         closest_line_index = None
@@ -2001,16 +2100,7 @@ class GeoInterpretationApp:
             max_rl = 1
         
         # 根据最大Rl值确定刻度分级（与draw_rose_diagram保持一致）
-        if max_rl <= 0.1:
-            max_tick = 0.1
-        elif max_rl <= 0.2:
-            max_tick = 0.2
-        elif max_rl <= 0.5:
-            max_tick = 0.5
-        elif max_rl <= 1.0:
-            max_tick = 1.0
-        else:
-            max_tick = math.ceil(max_rl / 0.5) * 0.5
+        tick_interval, max_tick = GeoUtils.calculate_tick_interval(max_rl)
         
         for i, line_info in enumerate(self.lines_data):
             line_direction = line_info['direction']
@@ -2027,9 +2117,7 @@ class GeoInterpretationApp:
             line_length = radius * (rl / max_tick) if max_tick > 0 else 0
             
             # 计算线段的角度差
-            angle_diff = abs(line_direction - rose_angle)
-            if angle_diff > 180:
-                angle_diff = 360 - angle_diff
+            angle_diff = GeoUtils.angle_difference(line_direction, rose_angle)
             
             # 计算距离差
             distance_diff = abs(distance - line_length)
